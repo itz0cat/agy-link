@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh disable=SC1091
+source "$SCRIPT_DIR/../lib/common.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: agy-link [OPTIONS] [<conversation-id>]
+
+Link the current folder to an Antigravity (agy) conversation ID.
+Without <conversation-id>, uses the latest conversation for this folder
+from ~/.gemini/antigravity-cli/cache/last_conversations.json.
+
+Options:
+  -f, --force         Overwrite an existing .agy-session without asking
+      --gitignore     Add .agy-session to .gitignore if in a git repo
+      --no-gitignore  Do not prompt to update .gitignore
+  -h, --help          Show this help message
+EOF
+}
+
+force=0
+gitignore_mode="ask"
+conv_id=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -f|--force)
+      force=1
+      ;;
+    --gitignore)
+      gitignore_mode="yes"
+      ;;
+    --no-gitignore)
+      gitignore_mode="no"
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      if [ "$#" -gt 0 ]; then
+        conv_id="$1"
+        shift
+      fi
+      break
+      ;;
+    -*)
+      printf 'agy-link: unknown option: %s\n' "$1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      if [ -n "$conv_id" ]; then
+        printf 'agy-link: unexpected argument: %s\n' "$1" >&2
+        usage >&2
+        exit 2
+      fi
+      conv_id="$1"
+      ;;
+  esac
+  shift
+done
+
+target_dir="$(pwd)"
+canonical_dir="$(pwd -P)"
+
+if [ -z "$conv_id" ]; then
+  cache_file="$(agy_link_cache_file)"
+  if [ ! -f "$cache_file" ]; then
+    printf 'agy-link: cache file not found: %s\n' "$cache_file" >&2
+    printf 'Run agy in this folder first, or pass an ID manually: agy-link <id>\n' >&2
+    exit 1
+  fi
+
+  conv_id="$(agy_link_json_get_key "$cache_file" "$target_dir" || true)"
+  if [ -z "$conv_id" ] && [ "$canonical_dir" != "$target_dir" ]; then
+    conv_id="$(agy_link_json_get_key "$cache_file" "$canonical_dir" || true)"
+  fi
+
+  if [ -z "$conv_id" ]; then
+    printf 'agy-link: no cached conversation found for "%s".\n' "$target_dir" >&2
+    printf 'Run agy in this folder first, or pass an ID manually: agy-link <id>\n' >&2
+    exit 1
+  fi
+fi
+
+conv_id="$(agy_link_trim "$conv_id")"
+if [ -z "$conv_id" ]; then
+  printf 'agy-link: conversation ID cannot be empty.\n' >&2
+  exit 1
+fi
+
+session_file="$target_dir/.agy-session"
+if [ -f "$session_file" ] && [ "$force" -eq 0 ]; then
+  existing_id="$(agy_link_read_session "$target_dir" 2>/dev/null || true)"
+  if [ "$existing_id" = "$conv_id" ]; then
+    agy_link_index_update "$conv_id" "$target_dir"
+    printf 'Already linked to %s\n' "$conv_id"
+    exit 0
+  fi
+  if [ -t 0 ]; then
+    printf 'Folder is already linked to %s. Overwrite with %s? [y/N] ' "${existing_id:-<empty>}" "$conv_id"
+    IFS= read -r reply || true
+    case "$reply" in
+      y|Y|yes|YES) ;;
+      *)
+        printf 'Aborted.\n'
+        exit 1
+        ;;
+    esac
+  else
+    printf 'agy-link: already linked to %s. Pass --force to overwrite.\n' "${existing_id:-<empty>}" >&2
+    exit 1
+  fi
+fi
+
+printf '%s\n' "$conv_id" > "$session_file"
+agy_link_index_update "$conv_id" "$target_dir"
+printf 'Linked %s -> %s\n' "$target_dir" "$conv_id"
+
+if command -v git >/dev/null 2>&1 && git -C "$target_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if ! git -C "$target_dir" check-ignore -q .agy-session 2>/dev/null; then
+    gitignore_file="$target_dir/.gitignore"
+    already_listed=0
+    if [ -f "$gitignore_file" ] && grep -qxF '.agy-session' "$gitignore_file" 2>/dev/null; then
+      already_listed=1
+    fi
+
+    if [ "$already_listed" -eq 0 ]; then
+      do_add=0
+      if [ "$gitignore_mode" = "yes" ]; then
+        do_add=1
+      elif [ "$gitignore_mode" = "ask" ] && [ -t 0 ]; then
+        printf 'Add .agy-session to .gitignore? [y/N] '
+        IFS= read -r gi_reply || true
+        case "$gi_reply" in
+          y|Y|yes|YES) do_add=1 ;;
+        esac
+      elif [ "$gitignore_mode" = "ask" ]; then
+        printf 'Tip: add .agy-session to .gitignore (or pass --gitignore).\n'
+      fi
+
+      if [ "$do_add" -eq 1 ]; then
+        if [ -f "$gitignore_file" ] && [ -s "$gitignore_file" ]; then
+          last_char="$(tail -c 1 "$gitignore_file" || true)"
+          if [ -n "$last_char" ]; then
+            printf '\n' >> "$gitignore_file"
+          fi
+        fi
+        printf '.agy-session\n' >> "$gitignore_file"
+        printf 'Added .agy-session to %s\n' "$gitignore_file"
+      fi
+    fi
+  fi
+fi

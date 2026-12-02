@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh disable=SC1091
+source "$SCRIPT_DIR/../lib/common.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: agy-unlink
+
+Remove the .agy-session link from the current folder and update the global index.
+EOF
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  usage
+  exit 0
+fi
+
+target_dir="$(pwd)"
+canonical_dir="$(pwd -P)"
+session_file="$target_dir/.agy-session"
+
+if [ ! -f "$session_file" ]; then
+  parent_dir="$(agy_link_find_session_dir "$target_dir" 2>/dev/null || true)"
+  if [ -n "$parent_dir" ]; then
+    printf 'agy-unlink: no .agy-session in "%s" (note: parent "%s" is linked).\n' "$target_dir" "$parent_dir" >&2
+  else
+    printf 'agy-unlink: no .agy-session in "%s".\n' "$target_dir" >&2
+  fi
+  exit 1
+fi
+
+old_id="$(agy_link_read_session "$target_dir" 2>/dev/null || true)"
+rm -f -- "$session_file"
+agy_link_index_remove "$target_dir"
+if [ "$canonical_dir" != "$target_dir" ]; then
+  agy_link_index_remove "$canonical_dir"
+fi
+
+if [ -n "$old_id" ]; then
+  printf 'Unlinked %s (was %s)\n' "$target_dir" "$old_id"
+else
+  printf 'Unlinked %s\n' "$target_dir"
+fi

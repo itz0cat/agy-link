@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/common.sh disable=SC1091
+source "$SCRIPT_DIR/../lib/common.sh"
+
+usage() {
+  cat <<'EOF'
+Usage: agy-status
+
+Show whether the current folder (or a parent folder) is linked to an agy conversation.
+EOF
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  usage
+  exit 0
+fi
+
+target_dir="$(pwd)"
+session_dir="$(agy_link_find_session_dir "$target_dir" 2>/dev/null || true)"
+
+if [ -z "$session_dir" ]; then
+  printf 'Not linked: no .agy-session found in %s or parent folders.\n' "$target_dir"
+  exit 0
+fi
+
+session_id="$(agy_link_read_session "$session_dir" 2>/dev/null || true)"
+if [ -z "$session_id" ]; then
+  printf 'Linked file %s/.agy-session is empty.\n' "$session_dir"
+  exit 1
+fi
+
+printf 'Linked conversation: %s\n' "$session_id"
+if [ "$session_dir" = "$target_dir" ]; then
+  printf 'Link location:       %s/.agy-session\n' "$session_dir"
+else
+  printf 'Link location:       %s/.agy-session (inherited from parent)\n' "$session_dir"
+fi
+
+cache_file="$(agy_link_cache_file)"
+if [ -f "$cache_file" ]; then
+  latest_id="$(agy_link_json_get_key "$cache_file" "$session_dir" 2>/dev/null || true)"
+  if [ -n "$latest_id" ] && [ "$latest_id" != "$session_id" ]; then
+    printf 'Latest in cache:     %s (run "agy-link --force" to update)\n' "$latest_id"
+  fi
+fi
