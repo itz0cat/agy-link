@@ -156,3 +156,7 @@ Usually no, because conversation IDs are local to your machine. `agy-link` offer
 
 **Can I still start a brand-new conversation or use `-c`?**
 Yes. Run `agy -c` to use `agy`'s built-in latest conversation flag, or `agy --new-project` / `agy --conversation <other-id>` and the wrapper will stay out of the way.
+
+## Contact
+
+Questions or feedback? Reach out at `itz0cat@proton.me` or join the Discord at [dsc.gg/itz0cat](https://dsc.gg/itz0cat).
