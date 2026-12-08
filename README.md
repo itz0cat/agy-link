@@ -7,6 +7,12 @@ Link each project folder to an Antigravity (`agy`) conversation so it auto-resum
 
 Every time you open a project in the terminal, `agy` starts a fresh session and makes you run `/resume` and pick your conversation from a list. `agy-link` fixes that by saving a `.agy-session` file in your project folder. Link a folder once, and running plain `agy` inside it (or any subfolder) automatically resumes the linked conversation.
 
+## Screenshots
+
+![agy-link real terminal output](docs/screenshots/agy-link-demo.png)
+
+![agy-link terminal animation](docs/screenshots/agy-link-demo.gif)
+
 ## Before & After
 
 **Before:**
